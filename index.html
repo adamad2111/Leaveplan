@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Annual Leave Planner</title>
+<meta name="claude:search" content="Annual Leave Planner app. Supervisors log in to manage staff, departments and their annual leave for a chosen year, then pull monthly leave reports per department or for everyone, exportable to Excel or PDF. Looks like a simple HR leave-tracking dashboard with tables and forms.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+:root{
+  --bg:#f4f5f7; --card:#ffffff; --text:#1c2026; --muted:#6b7280; --border:#e2e4e9;
+  --accent:#3457d5; --accent-ink:#ffffff; --danger:#d1453b;
+  color-scheme: light;
+  box-sizing:border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#15171c; --card:#1d2027; --text:#e8e9ec; --muted:#9aa0ab; --border:#2b2f38;
+    --accent:#6f8dff; --accent-ink:#0b0d12;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#15171c; --card:#1d2027; --text:#e8e9ec; --muted:#9aa0ab; --border:#2b2f38;
+  --accent:#6f8dff; --accent-ink:#0b0d12;
+  color-scheme: dark;
+}
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}
+.wrap{max-width:900px;margin:0 auto;padding:16px;}
+h1{font-size:20px;margin:0 0 4px;}
+h2{font-size:15px;margin:0 0 10px;color:var(--text);}
+.sub{color:var(--muted);font-size:13px;margin-bottom:16px;}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:14px;}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px;}
+input,select{width:100%;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px;margin-bottom:10px;}
+.row{display:flex;gap:10px;flex-wrap:wrap;}
+.row>div{flex:1;min-width:120px;}
+button{background:var(--accent);color:var(--accent-ink);border:none;padding:9px 14px;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;}
+button.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent);}
+button.danger{background:transparent;color:var(--danger);border:1px solid var(--danger);padding:5px 9px;font-size:12px;}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;}
+table{width:100%;border-collapse:collapse;font-size:13px;}
+th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--border);}
+th{color:var(--muted);font-weight:600;}
+.tbl-wrap{overflow-x:auto;}
+.pill{display:inline-block;background:var(--bg);border:1px solid var(--border);border-radius:999px;padding:2px 9px;font-size:12px;color:var(--muted);}
+.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;}
+.hidden{display:none !important;}
+#loginCard{max-width:360px;margin:60px auto;}
+.msg{font-size:12px;color:var(--danger);min-height:16px;}
+.tabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;}
+.tab{padding:7px 12px;border-radius:8px;border:1px solid var(--border);cursor:pointer;font-size:13px;color:var(--muted);background:var(--card);}
+.tab.active{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);}
+.small{font-size:12px;color:var(--muted);}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div id="loginCard" class="card">
+    <h1>Annual Leave Planner</h1>
+    <div class="sub">Supervisor access only</div>
+    <label>Supervisor passcode</label>
+    <input type="password" id="passInput" placeholder="Enter passcode">
+    <button onclick="tryLogin()" style="width:100%">Log in</button>
+    <div class="msg" id="loginMsg"></div>
+    <div class="small" style="margin-top:10px">First time here? Set a passcode: <span id="firstTimeHint"></span></div>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="topbar">
+      <div>
+        <h1>Annual Leave Planner</h1>
+        <div class="sub">Year:
+          <select id="yearSelect" style="width:auto;display:inline-block;margin:0 6px;" onchange="setYear(this.value)"></select>
+          <button class="ghost" style="padding:4px 9px;font-size:12px" onclick="addYear()">+ Add year</button>
+        </div>
+      </div>
+      <button class="ghost" onclick="logout()">Log out</button>
+    </div>
+
+    <div class="tabs">
+      <div class="tab active" data-tab="staff" onclick="showTab('staff')">Staff & Leave</div>
+      <div class="tab" data-tab="report" onclick="showTab('report')">Monthly Report</div>
+      <div class="tab" data-tab="settings" onclick="showTab('settings')">Settings</div>
+    </div>
+
+    <!-- STAFF TAB -->
+    <div id="tab-staff">
+      <div class="card">
+        <h2>Add staff member</h2>
+        <div class="row">
+          <div><label>Name</label><input id="staffName" placeholder="Full name"></div>
+          <div><label>Department</label>
+            <select id="staffDept"></select>
+          </div>
+        </div>
+        <button onclick="addStaff()">Add staff</button>
+      </div>
+
+      <div class="card">
+        <h2>Record leave</h2>
+        <div class="row">
+          <div><label>Staff member</label><select id="leaveStaff"></select></div>
+          <div><label>Start date</label><input type="date" id="leaveStart"></div>
+          <div><label>End date</label><input type="date" id="leaveEnd"></div>
+        </div>
+        <label>Leave type</label>
+        <select id="leaveType"></select>
+        <button onclick="addLeave()">Add leave entry</button>
+      </div>
+
+      <div class="card">
+        <h2>Staff list — <span id="yearLabelStaff"></span></h2>
+        <div class="tbl-wrap"><table id="staffTable"><thead><tr><th>Name</th><th>Department</th><th>Leave days this year</th><th></th></tr></thead><tbody></tbody></table></div>
+      </div>
+
+      <div class="card">
+        <h2>Leave entries — <span id="yearLabelLeaves"></span></h2>
+        <div class="tbl-wrap"><table id="leaveTable"><thead><tr><th>Staff</th><th>Department</th><th>Dates</th><th>Days</th><th>Type</th><th></th></tr></thead><tbody></tbody></table></div>
+      </div>
+    </div>
+
+    <!-- REPORT TAB -->
+    <div id="tab-report" class="hidden">
+      <div class="card">
+        <h2>Monthly leave report</h2>
+        <div class="row">
+          <div><label>Month</label><select id="reportMonth"></select></div>
+          <div><label>Department</label><select id="reportDept"></select></div>
+        </div>
+        <button onclick="renderReport()">Generate report</button>
+        <div class="btnrow">
+          <button class="ghost" onclick="exportExcel()">Export Excel (.xlsx)</button>
+          <button class="ghost" onclick="exportPdf()">Export PDF</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2 id="reportTitle">Report</h2>
+        <div class="tbl-wrap"><table id="reportTable"><thead><tr><th>Staff</th><th>Department</th><th>Leave days in month</th><th>Date ranges</th></tr></thead><tbody></tbody></table></div>
+        <div class="small" id="reportTotal" style="margin-top:8px"></div>
+      </div>
+    </div>
+
+    <!-- SETTINGS TAB -->
+    <div id="tab-settings" class="hidden">
+      <div class="card">
+        <h2>Departments</h2>
+        <div class="row">
+          <div><input id="newDept" placeholder="New department name"></div>
+        </div>
+        <button onclick="addDept()">Add department</button>
+        <div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Department</th><th></th></tr></thead><tbody id="deptTable"></tbody></table></div>
+      </div>
+      <div class="card">
+        <h2>Leave types</h2>
+        <div class="row">
+          <div><input id="newLeaveType" placeholder="e.g. AL, SL, CL"></div>
+        </div>
+        <button onclick="addLeaveType()">Add leave type</button>
+        <div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Type</th><th></th></tr></thead><tbody id="leaveTypeTable"></tbody></table></div>
+      </div>
+      <div class="card">
+        <h2>Change supervisor passcode</h2>
+        <input type="password" id="newPass" placeholder="New passcode">
+        <button onclick="changePass()">Update passcode</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const KEY = "alp_data_v1";
+const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+
+function defaultData(){
+  const y = new Date().getFullYear();
+  return { passcode:"1234", years:[y], currentYear:y, departments:["General"], leaveTypes:["AL","SL","CL","ML","OL"], staff:[], leaves:[] };
+}
+function load(){
+  try{
+    const raw = localStorage.getItem(KEY);
+    if(!raw) return defaultData();
+    const d = JSON.parse(raw);
+    if(!d.departments || !d.years) return defaultData();
+    if(!d.leaveTypes) d.leaveTypes = ["AL","SL","CL","ML","OL"];
+    return d;
+  }catch(e){ return defaultData(); }
+}
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){} }
+let state = load();
+let downloadsCap = null;
+claude.use("downloads").then(c=>{ downloadsCap = c; }).catch(()=>{});
+
+function uid(){ return Math.random().toString(36).slice(2,10); }
+
+// ---- LOGIN ----
+function tryLogin(){
+  const v = document.getElementById("passInput").value;
+  if(v === state.passcode){
+    sessionStorage.setItem("alp_auth","1");
+    document.getElementById("loginCard").classList.add("hidden");
+    document.getElementById("app").classList.remove("hidden");
+    initApp();
+  } else {
+    document.getElementById("loginMsg").textContent = "Incorrect passcode.";
+  }
+}
+function logout(){
+  sessionStorage.removeItem("alp_auth");
+  document.getElementById("app").classList.add("hidden");
+  document.getElementById("loginCard").classList.remove("hidden");
+  document.getElementById("passInput").value="";
+}
+document.getElementById("firstTimeHint").textContent = state.passcode;
+
+if(sessionStorage.getItem("alp_auth")==="1"){
+  document.getElementById("loginCard").classList.add("hidden");
+  document.getElementById("app").classList.remove("hidden");
+  initApp();
+}
+
+// ---- TABS ----
+function showTab(name){
+  ["staff","report","settings"].forEach(t=>{
+    document.getElementById("tab-"+t).classList.toggle("hidden", t!==name);
+  });
+  document.querySelectorAll(".tab").forEach(el=>el.classList.toggle("active", el.dataset.tab===name));
+}
+
+// ---- INIT ----
+function initApp(){
+  refreshYearSelect();
+  refreshDeptSelects();
+  refreshMonthSelect();
+  refreshLeaveTypeSelect();
+  renderStaff();
+  renderLeaves();
+  renderDeptTable();
+  renderLeaveTypeTable();
+}
+
+function refreshYearSelect(){
+  const sel = document.getElementById("yearSelect");
+  sel.innerHTML = "";
+  state.years.slice().sort((a,b)=>a-b).forEach(y=>{
+    const o=document.createElement("option"); o.value=y; o.textContent=y;
+    if(y===state.currentYear) o.selected=true;
+    sel.appendChild(o);
+  });
+}
+function addYear(){
+  const y = prompt("Enter the year to add (e.g. 2027):");
+  const n = parseInt(y,10);
+  if(!n || n<1900 || n>3000){ return; }
+  if(!state.years.includes(n)) state.years.push(n);
+  state.currentYear = n;
+  save(); refreshYearSelect(); renderStaff(); renderLeaves();
+}
+function setYear(y){
+  state.currentYear = parseInt(y,10);
+  save(); renderStaff(); renderLeaves();
+}
+
+function refreshDeptSelects(){
+  const opts = state.departments.map(d=>`<option value="${esc(d)}">${esc(d)}</option>`).join("");
+  document.getElementById("staffDept").innerHTML = opts;
+  const reportOpts = `<option value="__ALL__">All departments</option>` + opts;
+  document.getElementById("reportDept").innerHTML = reportOpts;
+  refreshLeaveStaffSelect();
+}
+function refreshLeaveStaffSelect(){
+  const sel = document.getElementById("leaveStaff");
+  sel.innerHTML = state.staff.map(s=>`<option value="${s.id}">${esc(s.name)} (${esc(s.dept)})</option>`).join("");
+}
+function refreshMonthSelect(){
+  document.getElementById("reportMonth").innerHTML = MONTHS.map((m,i)=>`<option value="${i}">${m}</option>`).join("");
+}
+
+function esc(s){ return String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c])); }
+
+// ---- DEPARTMENTS ----
+function addDept(){
+  const v = document.getElementById("newDept").value.trim();
+  if(!v) return;
+  if(!state.departments.includes(v)) state.departments.push(v);
+  document.getElementById("newDept").value="";
+  save(); refreshDeptSelects(); renderDeptTable(); renderStaff(); renderLeaves();
+}
+function removeDept(d){
+  if(!confirm(`Remove department "${d}"? Staff keep their current department label.`)) return;
+  state.departments = state.departments.filter(x=>x!==d);
+  save(); refreshDeptSelects(); renderDeptTable();
+}
+function renderDeptTable(){
+  const tb = document.getElementById("deptTable");
+  tb.innerHTML = state.departments.map(d=>`<tr><td>${esc(d)}</td><td><button class="danger" onclick="removeDept('${esc(d)}')">Remove</button></td></tr>`).join("");
+}
+function refreshLeaveTypeSelect(){
+  document.getElementById("leaveType").innerHTML = state.leaveTypes.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join("");
+}
+function addLeaveType(){
+  const v = document.getElementById("newLeaveType").value.trim();
+  if(!v) return;
+  if(!state.leaveTypes.includes(v)) state.leaveTypes.push(v);
+  document.getElementById("newLeaveType").value="";
+  save(); refreshLeaveTypeSelect(); renderLeaveTypeTable();
+}
+function removeLeaveType(t){
+  if(!confirm(`Remove leave type "${t}"? Existing entries keep their label.`)) return;
+  state.leaveTypes = state.leaveTypes.filter(x=>x!==t);
+  save(); refreshLeaveTypeSelect(); renderLeaveTypeTable();
+}
+function renderLeaveTypeTable(){
+  const tb = document.getElementById("leaveTypeTable");
+  tb.innerHTML = state.leaveTypes.map(t=>`<tr><td>${esc(t)}</td><td><button class="danger" onclick="removeLeaveType('${esc(t)}')">Remove</button></td></tr>`).join("");
+}
+function changePass(){
+  const v = document.getElementById("newPass").value.trim();
+  if(!v){ alert("Enter a new passcode."); return; }
+  state.passcode = v; save();
+  document.getElementById("newPass").value="";
+  document.getElementById("firstTimeHint").textContent = v;
+  alert("Passcode updated.");
+}
+
+// ---- STAFF ----
+function addStaff(){
+  const name = document.getElementById("staffName").value.trim();
+  const dept = document.getElementById("staffDept").value;
+  if(!name){ alert("Enter a name."); return; }
+  state.staff.push({ id: uid(), name, dept });
+  document.getElementById("staffName").value="";
+  save(); refreshLeaveStaffSelect(); renderStaff();
+}
+function removeStaff(id){
+  if(!confirm("Remove this staff member and their leave records?")) return;
+  state.staff = state.staff.filter(s=>s.id!==id);
+  state.leaves = state.leaves.filter(l=>l.staffId!==id);
+  save(); refreshLeaveStaffSelect(); renderStaff(); renderLeaves();
+}
+
+function daysInRange(start,end){
+  const s=new Date(start), e=new Date(end);
+  return Math.max(1, Math.round((e-s)/86400000)+1);
+}
+function leaveYear(l){ return new Date(l.start).getFullYear(); }
+
+function renderStaff(){
+  document.getElementById("yearLabelStaff").textContent = state.currentYear;
+  const tb = document.querySelector("#staffTable tbody");
+  tb.innerHTML = state.staff.map(s=>{
+    const days = state.leaves.filter(l=>l.staffId===s.id && leaveYear(l)===state.currentYear)
+      .reduce((sum,l)=>sum+daysInRange(l.start,l.end),0);
+    return `<tr><td>${esc(s.name)}</td><td>${esc(s.dept)}</td><td>${days}</td><td><button class="danger" onclick="removeStaff('${s.id}')">Remove</button></td></tr>`;
+  }).join("") || `<tr><td colspan="4" class="small">No staff added yet.</td></tr>`;
+}
+
+// ---- LEAVE ----
+function addLeave(){
+  const staffId = document.getElementById("leaveStaff").value;
+  const start = document.getElementById("leaveStart").value;
+  const end = document.getElementById("leaveEnd").value || start;
+  const type = document.getElementById("leaveType").value;
+  if(!staffId){ alert("Add a staff member first."); return; }
+  if(!start){ alert("Choose a start date."); return; }
+  if(new Date(end) < new Date(start)){ alert("End date is before start date."); return; }
+  state.leaves.push({ id: uid(), staffId, start, end, type });
+  document.getElementById("leaveStart").value="";
+  document.getElementById("leaveEnd").value="";
+  save(); renderStaff(); renderLeaves();
+}
+function removeLeave(id){
+  state.leaves = state.leaves.filter(l=>l.id!==id);
+  save(); renderStaff(); renderLeaves();
+}
+function renderLeaves(){
+  document.getElementById("yearLabelLeaves").textContent = state.currentYear;
+  const tb = document.querySelector("#leaveTable tbody");
+  const rows = state.leaves.filter(l=>leaveYear(l)===state.currentYear).map(l=>{
+    const s = state.staff.find(x=>x.id===l.staffId);
+    if(!s) return "";
+    return `<tr><td>${esc(s.name)}</td><td>${esc(s.dept)}</td><td>${l.start} → ${l.end}</td><td>${daysInRange(l.start,l.end)}</td><td>${esc(l.type||"")}</td><td><button class="danger" onclick="removeLeave('${l.id}')">Remove</button></td></tr>`;
+  }).join("");
+  tb.innerHTML = rows || `<tr><td colspan="6" class="small">No leave recorded for ${state.currentYear} yet.</td></tr>`;
+}
+
+// ---- REPORT ----
+let lastReport = null;
+function renderReport(){
+  const month = parseInt(document.getElementById("reportMonth").value,10);
+  const deptFilter = document.getElementById("reportDept").value;
+  const y = state.currentYear;
+  const monthStart = new Date(y, month, 1);
+  const monthEnd = new Date(y, month+1, 0);
+
+  const staffPool = deptFilter==="__ALL__" ? state.staff : state.staff.filter(s=>s.dept===deptFilter);
+  const rows = [];
+  let total = 0;
+  staffPool.forEach(s=>{
+    const myLeaves = state.leaves.filter(l=>l.staffId===s.id);
+    let days = 0; const ranges=[];
+    myLeaves.forEach(l=>{
+      const s0=new Date(l.start), e0=new Date(l.end);
+      const overlapStart = s0>monthStart?s0:monthStart;
+      const overlapEnd = e0<monthEnd?e0:monthEnd;
+      if(overlapStart<=overlapEnd){
+        const d = Math.round((overlapEnd-overlapStart)/86400000)+1;
+        days += d;
+        ranges.push(`${l.start}→${l.end}`);
+      }
+    });
+    if(days>0){ rows.push({name:s.name, dept:s.dept, days, ranges: ranges.join(", ")}); total+=days; }
+  });
+
+  document.getElementById("reportTitle").textContent = `${MONTHS[month]} ${y} — ${deptFilter==="__ALL__"?"All departments":deptFilter}`;
+  const tb = document.querySelector("#reportTable tbody");
+  tb.innerHTML = rows.map(r=>`<tr><td>${esc(r.name)}</td><td>${esc(r.dept)}</td><td>${r.days}</td><td>${esc(r.ranges)}</td></tr>`).join("") || `<tr><td colspan="4" class="small">No leave in this period.</td></tr>`;
+  document.getElementById("reportTotal").textContent = `Total leave days: ${total}`;
+  lastReport = { title: document.getElementById("reportTitle").textContent, rows, total };
+}
+
+async function exportExcel(){
+  if(!lastReport){ renderReport(); }
+  if(!downloadsCap){ alert("Downloads aren't available in this view."); return; }
+  const ws_data = [["Staff","Department","Leave days","Date ranges"], ...lastReport.rows.map(r=>[r.name,r.dept,r.days,r.ranges])];
+  ws_data.push([]); ws_data.push(["Total", "", lastReport.total, ""]);
+  const ws = XLSX.utils.aoa_to_sheet(ws_data);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Report");
+  const out = XLSX.write(wb, {type:"array", bookType:"xlsx"});
+  const blob = new Blob([out], {type:"application/octet-stream"});
+  try{
+    await downloadsCap.save({ filename: "leave-report.xlsx", data: blob });
+  }catch(e){ alert("Could not save the file."); }
+}
+
+async function exportPdf(){
+  if(!lastReport){ renderReport(); }
+  if(!downloadsCap){ alert("Downloads aren't available in this view."); return; }
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF();
+  doc.setFontSize(14); doc.text(lastReport.title, 14, 16);
+  doc.setFontSize(10);
+  let y = 28;
+  doc.text("Staff", 14, y); doc.text("Department", 80, y); doc.text("Days", 140, y); doc.text("Date ranges", 160, y);
+  y+=6; doc.setLineWidth(0.1); doc.line(14,y-4,196,y-4);
+  lastReport.rows.forEach(r=>{
+    if(y>280){ doc.addPage(); y=20; }
+    doc.text(String(r.name).slice(0,28), 14, y);
+    doc.text(String(r.dept).slice(0,22), 80, y);
+    doc.text(String(r.days), 140, y);
+    doc.text(String(r.ranges).slice(0,40), 160, y);
+    y+=7;
+  });
+  y+=4; doc.setFontSize(11); doc.text(`Total leave days: ${lastReport.total}`, 14, y);
+  const blob = doc.output("blob");
+  try{
+    await downloadsCap.save({ filename: "leave-report.pdf", data: blob });
+  }catch(e){ alert("Could not save the file."); }
+}
+</script>
+</body>
+</html>
